@@ -337,7 +337,7 @@
 
       <div class="flex items-center justify-between">
         <div>
-          <p style="font-size:11px; color:#8B95A1; font-weight:500; margin-bottom:4px;">🔥 받을 돈 미지급 (누적)</p>
+          <p style="font-size:11px; color:#8B95A1; font-weight:500; margin-bottom:4px;">🔥 공용→개인 송금 대기 (누적)</p>
           <p class="amount-lg" style="color:#E53E3E;" id="pendingAmount">₩0</p>
         </div>
         <button onclick="switchTab('list'); setChipFilter('pending')"
@@ -542,7 +542,7 @@
     <div class="chips-row" style="margin-bottom:16px;">
       <button class="chip active asec-chip" id="chip-asec-monthly"  onclick="switchAnalysisSection('monthly')">📅 월별</button>
       <button class="chip asec-chip"        id="chip-asec-category" onclick="switchAnalysisSection('category')">🏷️ 카테고리</button>
-      <button class="chip asec-chip"        id="chip-asec-class"    onclick="switchAnalysisSection('class')">💳 결제수단</button>
+      <button class="chip asec-chip"        id="chip-asec-class"    onclick="switchAnalysisSection('class')">👥 누가·무엇으로</button>
       <button class="chip asec-chip"        id="chip-asec-sub"      onclick="switchAnalysisSection('sub')">📍 구매처</button>
       <button class="chip asec-chip"        id="chip-asec-top"      onclick="switchAnalysisSection('top')">🏆 TOP10</button>
     </div>
@@ -585,8 +585,16 @@
     <!-- ── 섹션: 결제수단 ── -->
     <div id="asec-class" class="asec" style="display:none;">
       <div class="card" style="padding:18px 20px;">
-        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">결제수단별 지출</p>
+        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">결제수단별 지출 (무엇으로 냈나)</p>
         <div id="class-analysis-bars"></div>
+      </div>
+      <div class="card" style="padding:18px 20px; margin-top:10px;">
+        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">결제자별 지출 (누구 돈이 나갔나)</p>
+        <div id="payer-analysis-bars"></div>
+      </div>
+      <div class="card" style="padding:18px 20px; margin-top:10px;">
+        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">부담자별 지출 (누구 지출인가)</p>
+        <div id="user-analysis-bars"></div>
       </div>
     </div>
 
@@ -714,17 +722,17 @@ function getCat(cat) {
   return CAT_CFG[key] || { icon: '💸', bg: '#F5F5F5', color: '#8B95A1' };
 }
 
-// 정산 상태 (Entity D열): 공용 지출 / 받을 돈 · 미지급 / 받을 돈 · 지급 완료 / 갚을 돈 · 미반환 / 갚을 돈 · 반환 완료
-// 옛 값(정산 필요 등)도 함께 인식
-const isUnpaid   = st => !!st && /미지급|정산 필요|지급 대기/.test(st);   // 개인이 받을 돈, 아직 못 받음
-const isUnreturn = st => !!st && /미반환/.test(st);                       // 개인이 갚을 돈, 아직 안 갚음
+// 정산 상태 (Entity D열): 공용 지출 / 공용→개인 송금 대기·완료 / 개인→공용 송금 대기·완료 / 정산 없음
+// 옛 값(받을 돈·갚을 돈, 정산 필요 등)도 함께 인식
+const isUnpaid   = st => !!st && /공용→개인 송금 대기|미지급|정산 필요|지급 대기/.test(st); // 공용이 개인에게 아직 안 보낸 돈
+const isUnreturn = st => !!st && /개인→공용 송금 대기|미반환/.test(st);                   // 개인이 공용에 아직 안 보낸 돈
 const isOpenSettlement = st => isUnpaid(st) || isUnreturn(st);
 
 function getSettlementBadge(st) {
   if (!st) return '';
   if (isUnpaid(st))   return `<span class="badge badge-red">${st}</span>`;
   if (isUnreturn(st)) return `<span class="badge badge-orange">${st}</span>`;
-  if (/지급 완료|반환 완료/.test(st)) return `<span class="badge badge-blue">${st}</span>`;
+  if (/송금 완료|지급 완료|반환 완료/.test(st)) return `<span class="badge badge-blue">${st}</span>`;
   return `<span class="badge badge-gray">${st}</span>`;
 }
 
@@ -838,8 +846,8 @@ function populateFilterSelect(id, arr, placeholder) {
 // ── Form defaults: 결제수단 × 부담자 → 정산 ─────────────
 // D열(Class) = 결제수단, M열(User) = 부담자(누구 지출인지)
 // 공용 수단 + 공동   → 공용 지출
-// 공용 수단 + 개인   → 갚을 돈 · 미반환 (개인이 공용에 갚음)
-// 개인카드 + 공동    → 받을 돈 · 미지급 (공용이 개인에게 줌)
+// 공용 수단 + 개인   → 개인→공용 송금 대기 (개인이 공용에 돌려줌)
+// 개인카드 + 공동    → 공용→개인 송금 대기 (공용이 개인에게 돌려줌)
 // 개인카드 + 본인    → 정산 없음 (개인 지출)
 const USER_FALLBACK = ['공동', '초딩', '밴드'];
 const DEFAULT_METHOD = '공용카드';
@@ -857,15 +865,15 @@ function settlementKind(method, user) {
 }
 function kindOfSettlement(st) {
   if (!st) return '';
-  if (/받을 돈|정산 필요|지급 대기/.test(st)) return 'receivable';
-  if (/갚을 돈/.test(st)) return 'payable';
+  if (/^공용→개인|받을 돈|정산 필요|지급 대기/.test(st)) return 'receivable';
+  if (/^개인→공용|갚을 돈/.test(st)) return 'payable';
   if (/정산 없음/.test(st)) return 'none';
   if (/공용 지출/.test(st)) return 'shared';
   return '';
 }
 const KIND_DEFAULT = {
-  shared: '공용 지출', payable: '갚을 돈 · 미반환',
-  receivable: '받을 돈 · 미지급', none: '정산 없음',
+  shared: '공용 지출', payable: '개인→공용 송금 대기',
+  receivable: '공용→개인 송금 대기', none: '정산 없음',
 };
 const KIND_HINT = {
   shared: '공용 돈으로 낸 공동 지출', payable: '공용 돈으로 낸 개인 지출 → 공용에 갚아야 함',
@@ -947,7 +955,7 @@ function applyFilters() {
 
   renderDashboard(allData, month);
 
-  // 정산 대기는 월과 상관없이 누적 전체를 보여줌 (홈의 '받을 돈 미지급 (누적)'과 일치)
+  // 정산 대기는 월과 상관없이 누적 전체를 보여줌 (홈의 '공용→개인 송금 대기 (누적)'과 일치)
   let filtered = activeChipFilter === 'pending'
     ? allData.filter(r => r.Date)
     : allData.filter(r => r.Date && toLocalDateStr(r.Date).startsWith(month));
@@ -1388,7 +1396,7 @@ function renderAnalysis() {
 
   if (visible === 'monthly')  { drawMonthlySection(pure, currentMonth); drawBudgetSection(pure, currentMonth); }
   if (visible === 'category') drawCategorySection(pure);
-  if (visible === 'class')    drawClassSection(pure);
+  if (visible === 'class')    drawClassSection(base); // 개인 부담 포함 전체 지출
   if (visible === 'sub')      drawSubSection(pure);
   if (visible === 'top')      drawTop10Section(allData, currentMonth);
 }
@@ -1710,33 +1718,34 @@ function drawCategorySection(data) {
   }).join('');
 }
 
-// ── Class (결제수단) section ─────────────────────────────
-function drawClassSection(data) {
-  const clsMap = {};
-  data.forEach(r => {
-    const cls = r.Class || '미입력';
-    clsMap[cls] = (clsMap[cls] || 0) + (Number(r.Amount) || 0);
-  });
+// ── 결제수단 · 결제자 · 부담자 section ───────────────────
+// 결제자(누가 냈나): 개인카드면 카드 주인, 그 외(공용카드·공용계좌·온누리·현금)는 공용
+const payerOf = method => cardOwner(method) || '공용';
 
-  const sorted = Object.entries(clsMap).sort((a, b) => b[1] - a[1]);
+function renderBarList(elId, data, keyFn) {
+  const map = {}, cnt = {};
+  data.forEach(r => {
+    const k = keyFn(r);
+    map[k] = (map[k] || 0) + (Number(r.Amount) || 0);
+    cnt[k] = (cnt[k] || 0) + 1;
+  });
+  const sorted = Object.entries(map).sort((a, b) => b[1] - a[1]);
   const total  = sorted.reduce((s, [, v]) => s + v, 0);
   const max    = sorted.length ? sorted[0][1] : 1;
   const COLS   = ['#0064FF','#4CAF50','#FF8A00','#9C27B0','#E53E3E','#00BCD4','#FF5722','#607D8B'];
-
-  document.getElementById('class-analysis-bars').innerHTML = sorted.length
-    ? sorted.map(([cls, amt], i) => {
-        const pct   = total > 0 ? ((amt / total) * 100).toFixed(1) : 0;
-        const barW  = max  > 0 ? ((amt / max)   * 100).toFixed(0) : 0;
-        const col   = COLS[i % COLS.length];
-        const count = data.filter(r => r.Class === cls).length;
+  document.getElementById(elId).innerHTML = sorted.length
+    ? sorted.map(([key, amt], i) => {
+        const pct  = total > 0 ? ((amt / total) * 100).toFixed(1) : 0;
+        const barW = max  > 0 ? ((amt / max)   * 100).toFixed(0) : 0;
+        const col  = COLS[i % COLS.length];
         return `
           <div style="padding:11px 0; border-bottom:1px solid #F5F6F8;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <div style="display:flex; align-items:center; gap:8px;">
                 <span style="width:10px; height:10px; border-radius:50%; background:${col};
                              display:inline-block; flex-shrink:0;"></span>
-                <span style="font-size:13px; font-weight:700; color:#191F28;">${cls}</span>
-                <span style="font-size:11px; color:#B0B8C1;">${count}건</span>
+                <span style="font-size:13px; font-weight:700; color:#191F28;">${key}</span>
+                <span style="font-size:11px; color:#B0B8C1;">${cnt[key]}건</span>
               </div>
               <div>
                 <span style="font-size:14px; font-weight:800; color:#191F28;
@@ -1751,6 +1760,12 @@ function drawClassSection(data) {
           </div>`;
       }).join('')
     : '<p style="text-align:center;color:#B0B8C1;padding:20px;">데이터 없음</p>';
+}
+
+function drawClassSection(data) {
+  renderBarList('class-analysis-bars', data, r => r.Class || '미입력');
+  renderBarList('payer-analysis-bars', data, r => payerOf(r.Class));
+  renderBarList('user-analysis-bars',  data, r => r.User || '공동');
 }
 
 // ── SubCategory (구매처) section ─────────────────────────

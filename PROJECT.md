@@ -102,41 +102,44 @@ index.html
 | **reference** | 데이터 정의·입력 가이드 |
 | **web-link** | 웹앱 URL 메모 |
 
-### Data 시트 컬럼 구조
+### Data 시트 컬럼 구조 (2026-12-03 열 순서 변경)
 
 | 열 | 컬럼명 | 형식 | 설명 |
 |---|---|---|---|
-| A | ID | 숫자(timestamp) | 고유 ID (밀리초 timestamp, GAS 자동생성) |
-| B | Date | 텍스트 `YYYY-MM-DD` | 지출 날짜 |
-| C | Month | 텍스트 `YYYY-MM` | 월 (필터용, Date에서 자동생성) |
-| D | Class | 드롭다운 | **결제수단** (누구 돈으로 냈나). 헤더 이름은 웹앱 호환 때문에 Class 유지 |
-| E | Category | 드롭다운 | 카테고리 |
-| F | SubCategory | 드롭다운 | 구매처 |
-| G | Item | 텍스트 | 품목명 |
-| H | Amount | 숫자 | 금액 (원) |
-| I | Settlement | 드롭다운 | 정산 상태 (결제수단 × 부담자로 결정, 아래 규칙) |
-| J | Closed | 드롭다운 | `마감` / `진행 중` (월 마감 표시) |
-| K | memo | 텍스트 | 보조 메모만 (정산 상태·통장명은 쓰지 않음) |
-| L | Account | 드롭다운 | 태랑 통장 / 카뱅 계좌 / 온누리 / 경조사 통장 / 경조사 비상금 (해당할 때만) |
-| M | User | 드롭다운 | **부담자** (누구 지출인가): 공동 / 초딩 / 밴드. 헤더 이름은 User 유지 |
+| A | ID | 숫자 13자리 | **자동 입력·잠금** (회색). 밀리초 timestamp, 스크립트가 채움 |
+| B | Month | 텍스트 `YYYY-MM` | **자동 입력·잠금** (회색). Date에서 계산 |
+| C | Date | 텍스트 `YYYY-MM-DD` | 지출 날짜 |
+| D | User | 드롭다운 | **부담자** (누구 지출인가): 공동 / 초딩 / 밴드 |
+| E | Class | 드롭다운 | **결제수단** (누구 돈으로 냈나) |
+| F | Category | 드롭다운 | 카테고리 |
+| G | SubCategory | 드롭다운 | 결제 채널 |
+| H | Item | 텍스트 | 항목 |
+| I | Amount | 숫자 | 금액 (원) |
+| J | Settlement | 드롭다운 | 정산 상태 (결제수단 × 부담자로 결정, 아래 규칙) |
+| K | Closed | 드롭다운 | `마감` / `진행 중` |
+| L | memo | 텍스트 | 메모 (예전 Account 열의 통장명 36건도 여기로 옮김) |
+
+- A·B열은 보호 범위(소유자만 편집). 다른 편집자가 Date를 입력해도 채워지도록 편집 트리거는 설치형 `onEditInstalled`(소유자 권한)로 동작.
+- 스크립트의 열 위치는 Code.gs의 `COLN`(1부터)/`COLI`(0부터) 한 곳에서 관리. 웹앱은 헤더 이름으로 읽어 열 순서와 무관.
 
 ### 정산 규칙 (2026-12-03~)
 
 | 결제수단 | 부담자 | 정산 |
 |---|---|---|
 | 공용 수단 (공용카드·공용계좌·온누리·현금) | 공동 | 공용 지출 |
-| 공용 수단 | 초딩·밴드 | 갚을 돈 · 미반환 → 반환 완료 |
-| 개인카드 (초딩카드·밴드카드) | 공동 | 받을 돈 · 미지급 → 지급 완료 |
+| 공용 수단 | 초딩·밴드 | 개인→공용 송금 대기 → 개인→공용 송금 완료 |
+| 개인카드 (초딩카드·밴드카드) | 공동 | 공용→개인 송금 대기 → 공용→개인 송금 완료 |
 | 개인카드 | 카드 주인 | 정산 없음 |
 
 - 부담자 기본값은 공동. 개인카드 + `8. 개인 사용`이면 카드 주인.
-- 기존 값과 정산 방향이 같으면 완료 여부(지급 완료 등)를 유지하고, 방향이 바뀔 때만 미완료 값으로 바꿈.
-- 미지급·미반환 건은 마감으로 두지 않음.
+- 기존 값과 정산 방향이 같으면 완료 여부(송금 완료 등)를 유지하고, 방향이 바뀔 때만 미완료 값으로 바꿈.
+- 송금 대기 건은 마감으로 두지 않음.
+- 결제자(누가 냈나) = 개인카드면 카드 주인, 그 외는 공용. 대시보드 M44 표, Analysis ④-3, 웹앱 분석 탭에 표시.
 - 순수 지출·생활비는 **부담자가 공동인 지출**만 셈 (순수 지출은 `10. 저축/투자`도 뺌).
 
 ### Entity 시트 드롭다운 값
 
-Entity 열: A=Class(결제수단), B=Category, C=SubCategory, D=Settlement, E=Closed, F=Account, G=User(부담자)
+Entity 열: A=Class(결제수단), B=Category, C=SubCategory, D=Settlement, E=Closed, F=User(부담자)
 
 **Class (결제수단):**
 - 초딩카드, 밴드카드, 공용카드, 공용계좌, 온누리, 현금
@@ -147,7 +150,7 @@ Entity 열: A=Class(결제수단), B=Category, C=SubCategory, D=Settlement, E=Cl
 - 10. 저축/투자 / 11. 여행/가족 / 12. 병원/약국 / 13. 1회성(가구,비품) / 14. 나윤
 
 **Settlement (정산 상태):**
-- 공용 지출, 받을 돈 · 미지급, 받을 돈 · 지급 완료, 갚을 돈 · 미반환, 갚을 돈 · 반환 완료, 정산 없음
+- 공용 지출, 공용→개인 송금 대기, 공용→개인 송금 완료, 개인→공용 송금 대기, 개인→공용 송금 완료, 정산 없음
 
 **SubCategory (결제 채널):**
 - 쿠팡, 배달, 식당/카페, 온라인, 편의점, 마트, 당근, 병원/약국, 세금/공과금/보험, 주유/교통, 구독/멤버십, 계좌이체/현금, 기타
@@ -179,7 +182,8 @@ Apps Script 프로젝트
 | `doGet(e)` | GET 요청 처리. payload 파라미터 있으면 handleWebAction 위임, 없으면 전체 데이터 반환 |
 | `handleWebAction(payload)` | CORS 우회용 GET 기반 액션 처리 (create/update/delete/updateAnalysis) |
 | `doPost(e)` | POST 요청 처리 (현재 CORS 문제로 미사용, GET 방식 사용 중) |
-| `onEdit(e)` | 시트 편집 시 트리거: Analysis 체크박스, Data ID 자동생성, Date/Month 정규화, D·M열 입력 시 빈 부담자(공동)·정산 자동 채움 |
+| `installEditTrigger()` | 설치형 편집 트리거(onEditInstalled) 생성. 한 번만 실행 (2026-12-03 실행함) |
+| `onEditInstalled(e)` | 시트 편집 시 트리거(소유자 권한): Analysis 체크박스, Data ID 자동생성, Date/Month 정규화, D·M열 입력 시 빈 부담자(공동)·정산 자동 채움 |
 | `computeSettlement_(method, user, current)` | 결제수단 × 부담자 → 정산. 웹앱이 정산을 비워 보내면 이 값으로 저장 |
 | `checkDataIntegrity()` | ID/Date/Month + 결제수단·부담자 빈칸/목록 외 값, 정산 불일치, 미정산인데 마감 → '무결성체크' 시트 |
 | `setupAllValidations()` | ID/Date/Month 검증 + D·E·F·I·J·M열 드롭다운 재설정 |
@@ -201,7 +205,7 @@ Apps Script 프로젝트
 1. ① 월별 총 지출 (전체 / 순수 = 공동 부담, 저축/투자 제외)
 2. ② 예산 vs 실제 Gap (1~7번 카테고리 중 공동 부담)
 3. ③ 카테고리별 월별 지출
-4. ④ 결제수단별 월별 지출, ④-2 부담자별 월별 지출
+4. ④ 결제수단별, ④-2 부담자별, ④-3 결제자별 월별 지출
 5. ⑤ 구매처별 월별 지출
 6. ⑥ 정산 상태별 요약
 7. ⑦ 월별 TOP 10 지출 항목 (전체 / 목표 포함 = 공동 부담 생활비 / 나머지). 결제수단·부담자 열 포함
@@ -210,8 +214,8 @@ Apps Script 프로젝트
 **COL 인덱스 (analysis.gs 내부):**
 ```javascript
 const COL = {
-  id: 0, date: 1, month: 2, cls: 3, cat: 4, sub: 5,
-  item: 6, amount: 7, settlement: 8, closed: 9, user: 12
+  id: COLI.ID, month: COLI.MONTH, date: COLI.DATE, user: COLI.USER, cls: COLI.CLASS, cat: COLI.CAT, sub: COLI.SUB,
+  item: COLI.ITEM, amount: COLI.AMOUNT, settlement: COLI.SETTLEMENT, closed: COLI.CLOSED
 };
 ```
 
@@ -286,6 +290,7 @@ const COL = {
 - 웹앱 배포: 버전 7 (URL 동일)
 - index.html: 결제수단 → 부담자 → 카테고리 입력, 정산 자동 계산, 부담자 필터·🙋 배지
 - 확인 필요 건은 스프레드시트 '점검·정리 내역' 탭 맨 아래 참고
+- 같은 날 2차: 열 순서 ID·Month·Date·User·Class…로 변경, A·B 회색+잠금, Account 열 삭제(memo로 이동), 정산 이름을 송금 방향으로 변경, 결제자별 뷰 추가, 웹앱 배포 버전 8. 변경 전 Data는 숨김 탭 `Data_백업_20261203_열이동전`
 
 ---
 
