@@ -1,6 +1,6 @@
 # 가족 가계부 프로젝트
 
-> 마지막 업데이트: 2026-05-12
+> 마지막 업데이트: 2026-12-03 (결제수단·부담자 2축 개편)
 
 ---
 
@@ -8,7 +8,7 @@
 
 가족 공용 지출을 실시간으로 기록·분석하는 모바일 최적화 웹 가계부.
 - 쿠팡, 배달, 외식 등 카테고리별 지출 추적
-- 누가 썼는지(분류)별 정산 관리 (초딩/밴드/공용카드 등)
+- 결제수단(누구 돈으로 냈나) × 부담자(누구 지출인가)로 정산 자동 관리
 - 아이(나윤) 관련 지출 별도 추적
 - Google Sheets를 DB로, GAS를 백엔드 API로 사용 (서버 비용 0원)
 
@@ -49,11 +49,11 @@ index.html
 │   ├── TAB: 홈 (tab-home)
 │   │   ├── 헤더 (월 선택, 날짜 표시)
 │   │   ├── 대시보드 카드 (총지출, 미정산, 주간 차트)
-│   │   ├── 필터 칩 (분류·카테고리·구매처·정산)
+│   │   ├── 필터 칩 (결제수단·부담자·카테고리·구매처·정산)
 │   │   └── 거래 목록 (수정/삭제 버튼)
 │   │
 │   ├── TAB: 기록 추가 (tab-add)
-│   │   └── 폼 (날짜, 금액, 분류, 카테고리, 구매처, 항목, 정산상태)
+│   │   └── 폼 (날짜, 금액, 결제수단, 부담자, 카테고리, 구매처, 항목, 정산상태[자동])
 │   │
 │   ├── TAB: 전체 목록 (tab-list)
 │   │   └── 날짜 역순 전체 리스트
@@ -74,6 +74,8 @@ index.html
     ├── renderDashboard()    ← 홈 대시보드
     ├── renderRecords()      ← 거래 목록
     ├── renderAnalysis()     ← 분석 탭
+    ├── computeSettlement()  ← 결제수단 × 부담자 → 정산 (Code.gs computeSettlement_와 같은 규칙)
+    ├── refreshDerivedFields() ← 부담자 기본값·정산 자동 채움
     ├── startEdit(id)        ← 수정 모드 진입
     ├── handleWebAction()    ← 저장/수정/삭제 (GET+payload 방식)
     ├── showToast(msg)       ← 저장완료 토스트
@@ -91,7 +93,11 @@ index.html
 | 시트명 | 용도 |
 |---|---|
 | **Data** | 거래 원장 (메인 데이터) |
+| **대시보드** | 실시간 수식 집계 (생활비·정산 KPI, 점검 R26:R39) |
 | **Analysis** | 자동 생성 분석 결과 (GAS가 작성) |
+| **01~04 탭** | 목표vs실제·증감브릿지·Risers/Droppers·카테고리비중 (GAS가 값만 다시 씀) |
+| **점검·정리 내역** | 데이터 정리·규칙 변경 기록 |
+| **무결성체크** | checkDataIntegrity() 결과 (GAS가 매번 새로 씀) |
 | **Entity** | 드롭다운 기준값 목록 |
 | **reference** | 데이터 정의·입력 가이드 |
 | **web-link** | 웹앱 URL 메모 |
@@ -103,19 +109,37 @@ index.html
 | A | ID | 숫자(timestamp) | 고유 ID (밀리초 timestamp, GAS 자동생성) |
 | B | Date | 텍스트 `YYYY-MM-DD` | 지출 날짜 |
 | C | Month | 텍스트 `YYYY-MM` | 월 (필터용, Date에서 자동생성) |
-| D | Class | 드롭다운 | 지출 주체 (누가 씀) |
+| D | Class | 드롭다운 | **결제수단** (누구 돈으로 냈나). 헤더 이름은 웹앱 호환 때문에 Class 유지 |
 | E | Category | 드롭다운 | 카테고리 |
 | F | SubCategory | 드롭다운 | 구매처 |
 | G | Item | 텍스트 | 품목명 |
 | H | Amount | 숫자 | 금액 (원) |
-| I | Settlement | 드롭다운 | 정산 상태 |
-| J | Closed | 텍스트 `Yes/No` | 마감 여부 |
-| K | memo | 텍스트 | 메모 (선택) |
+| I | Settlement | 드롭다운 | 정산 상태 (결제수단 × 부담자로 결정, 아래 규칙) |
+| J | Closed | 드롭다운 | `마감` / `진행 중` (월 마감 표시) |
+| K | memo | 텍스트 | 보조 메모만 (정산 상태·통장명은 쓰지 않음) |
+| L | Account | 드롭다운 | 태랑 통장 / 카뱅 계좌 / 온누리 / 경조사 통장 / 경조사 비상금 (해당할 때만) |
+| M | User | 드롭다운 | **부담자** (누구 지출인가): 공동 / 초딩 / 밴드. 헤더 이름은 User 유지 |
+
+### 정산 규칙 (2026-12-03~)
+
+| 결제수단 | 부담자 | 정산 |
+|---|---|---|
+| 공용 수단 (공용카드·공용계좌·온누리·현금) | 공동 | 공용 지출 |
+| 공용 수단 | 초딩·밴드 | 갚을 돈 · 미반환 → 반환 완료 |
+| 개인카드 (초딩카드·밴드카드) | 공동 | 받을 돈 · 미지급 → 지급 완료 |
+| 개인카드 | 카드 주인 | 정산 없음 |
+
+- 부담자 기본값은 공동. 개인카드 + `8. 개인 사용`이면 카드 주인.
+- 기존 값과 정산 방향이 같으면 완료 여부(지급 완료 등)를 유지하고, 방향이 바뀔 때만 미완료 값으로 바꿈.
+- 미지급·미반환 건은 마감으로 두지 않음.
+- 순수 지출·생활비는 **부담자가 공동인 지출**만 셈 (순수 지출은 `10. 저축/투자`도 뺌).
 
 ### Entity 시트 드롭다운 값
 
-**Class (지출 주체):**
-- 초딩 사용, 밴드 사용, 공용카드(쿠팡), 공용계좌(토스), 온누리, 제외(개인/저축/이자), 기타
+Entity 열: A=Class(결제수단), B=Category, C=SubCategory, D=Settlement, E=Closed, F=Account, G=User(부담자)
+
+**Class (결제수단):**
+- 초딩카드, 밴드카드, 공용카드, 공용계좌, 온누리, 현금
 
 **Category (14개):**
 - 1. 식자재 / 2. 생필품 / 3. 외식/커피 / 4. 쇼핑 / 5. 기타
@@ -123,10 +147,12 @@ index.html
 - 10. 저축/투자 / 11. 여행/가족 / 12. 병원/약국 / 13. 1회성(가구,비품) / 14. 나윤
 
 **Settlement (정산 상태):**
-- 정산 불필요, 지급 완료, 정산 필요, 개인사용분 - 채워넣기 완료
+- 공용 지출, 받을 돈 · 미지급, 받을 돈 · 지급 완료, 갚을 돈 · 미반환, 갚을 돈 · 반환 완료, 정산 없음
 
-**SubCategory (구매처):**
-- 쿠팡, 배달, 식당/카페, 온라인, 편의점, 당근, 병원/약국, 마트, 기타
+**SubCategory (결제 채널):**
+- 쿠팡, 배달, 식당/카페, 온라인, 편의점, 마트, 당근, 병원/약국, 세금/공과금/보험, 주유/교통, 구독/멤버십, 계좌이체/현금, 기타
+
+**User (부담자):** 공동, 초딩, 밴드
 
 ---
 
@@ -140,7 +166,8 @@ index.html
 Apps Script 프로젝트
 ├── appsscript.json       ← 설정 (timezone: Asia/Seoul, webapp: ANYONE_ANONYMOUS)
 ├── Code.gs               ← 메인 API (doGet, doPost, handleWebAction, onEdit)
-├── analysis.gs           ← Analysis 시트 자동 업데이트 (updateAnalysis)
+├── analysis.gs           ← Analysis 시트 자동 업데이트 (updateAnalysis), onOpen 메뉴
+├── analysis_ext.gs       ← 01~04 탭 값 갱신 (updateAnalysis에서 호출)
 ├── date fix.gs           ← 날짜 KST 교정 유틸 (fixExistingDates)
 └── apply_validation.gs   ← 드롭다운 유효성 복사 (applyValidationToLastRow)
 ```
@@ -152,7 +179,10 @@ Apps Script 프로젝트
 | `doGet(e)` | GET 요청 처리. payload 파라미터 있으면 handleWebAction 위임, 없으면 전체 데이터 반환 |
 | `handleWebAction(payload)` | CORS 우회용 GET 기반 액션 처리 (create/update/delete/updateAnalysis) |
 | `doPost(e)` | POST 요청 처리 (현재 CORS 문제로 미사용, GET 방식 사용 중) |
-| `onEdit(e)` | 시트 편집 시 트리거: Analysis 체크박스, Data ID 자동생성, Month 자동채움 |
+| `onEdit(e)` | 시트 편집 시 트리거: Analysis 체크박스, Data ID 자동생성, Date/Month 정규화, D·M열 입력 시 빈 부담자(공동)·정산 자동 채움 |
+| `computeSettlement_(method, user, current)` | 결제수단 × 부담자 → 정산. 웹앱이 정산을 비워 보내면 이 값으로 저장 |
+| `checkDataIntegrity()` | ID/Date/Month + 결제수단·부담자 빈칸/목록 외 값, 정산 불일치, 미정산인데 마감 → '무결성체크' 시트 |
+| `setupAllValidations()` | ID/Date/Month 검증 + D·E·F·I·J·M열 드롭다운 재설정 |
 | `getMonthFromDate(dateVal)` | Date → `YYYY-MM` 텍스트 변환 |
 | `getDateStr(dateVal)` | Date → `YYYY-MM-DD` 텍스트 변환 |
 | `addMonthColumn()` | [1회성] Month 컬럼 삽입 + 기존 데이터 채우기 |
@@ -168,20 +198,20 @@ Apps Script 프로젝트
 | `setupHourlyTrigger()` | 매시간 자동 업데이트 트리거 설정 |
 
 **Analysis 섹션 구성:**
-1. ① 월별 총 지출 (전체 / 제외 제거)
-2. ② 예산 vs 실제 Gap (목표 카테고리: 1~7번)
+1. ① 월별 총 지출 (전체 / 순수 = 공동 부담, 저축/투자 제외)
+2. ② 예산 vs 실제 Gap (1~7번 카테고리 중 공동 부담)
 3. ③ 카테고리별 월별 지출
-4. ④ 분류(누구)별 월별 지출
+4. ④ 결제수단별 월별 지출, ④-2 부담자별 월별 지출
 5. ⑤ 구매처별 월별 지출
 6. ⑥ 정산 상태별 요약
-7. ⑦ 월별 TOP 10 지출 항목 (전체/목표포함/목표제외)
+7. ⑦ 월별 TOP 10 지출 항목 (전체 / 목표 포함 = 공동 부담 생활비 / 나머지). 결제수단·부담자 열 포함
 8. ⑧ 카테고리 비율 (전체 기간)
 
 **COL 인덱스 (analysis.gs 내부):**
 ```javascript
 const COL = {
   id: 0, date: 1, month: 2, cls: 3, cat: 4, sub: 5,
-  item: 6, amount: 7, settlement: 8, closed: 9
+  item: 6, amount: 7, settlement: 8, closed: 9, user: 12
 };
 ```
 
@@ -206,7 +236,7 @@ const COL = {
 | 예산 대상 카테고리 | 1~7번 (식자재, 생필품, 외식/커피, 쇼핑, 기타, 주유/차량, 문화) |
 | 1월 목표 | ₩1,200,000 |
 | 2월~ 목표 | ₩750,000/월 |
-| 제외 항목 | `제외(개인/저축/이자)` 클래스 (저축, 이자, 개인비용) |
+| 집계 대상 | 1~7번 카테고리 중 **부담자 공동**인 지출 (개인 부담은 제외) |
 
 ---
 
@@ -246,6 +276,19 @@ const COL = {
 
 ---
 
+## 진행 이력 (2026-12-03) — 결제수단·부담자 2축 개편
+
+- Data D열(Class)을 결제수단으로, M열(User)을 부담자로 의미 통일. '제외(개인/저축/이자)'·'기타' 분류 폐지
+- I열 정산을 결제수단 × 부담자 규칙으로 재계산 (과거 21건 변경). 변경 전 Data는 숨김 탭 `Data_백업_20261203`
+- 대시보드: 생활비·순수 지출을 공동 부담 기준으로, 결제수단별·부담자별 표, R39 정산 불일치 점검
+- Code.gs: computeSettlement_, onEdit 자동 채움, 무결성 검사 확장, API에 SubCategory/SettlementStatus 키 추가 (옛 키 Settlement/Closed는 호환용으로 유지)
+- analysis.gs / analysis_ext.gs: '제외' 대신 부담자 공동 기준
+- 웹앱 배포: 버전 7 (URL 동일)
+- index.html: 결제수단 → 부담자 → 카테고리 입력, 정산 자동 계산, 부담자 필터·🙋 배지
+- 확인 필요 건은 스프레드시트 '점검·정리 내역' 탭 맨 아래 참고
+
+---
+
 ## 개발 방법
 
 ### GitHub 코드 수정 후 배포
@@ -262,7 +305,7 @@ GitHub Pages는 push 후 1~2분 내 자동 배포.
 
 ### GAS 코드 수정
 
-Claude Code MCP(`mcp__google-workspace__gas_push`)로 직접 배포 가능:
+GAS 편집기에서 수정하거나, Claude Code MCP(`mcp__google-workspace__gas_push`)로 직접 배포 가능:
 - 스크립트 ID: `15kCzY8WxbVaaKIJH5B-NULgWYQ6kqDV66kcPma_Wvl2lf2WZnErSL3Ct`
 - 배포 후 **웹앱 재배포 필요** (GAS 편집기 → 배포 → 새 배포 또는 기존 배포 업데이트)
 
@@ -288,5 +331,6 @@ Claude Code MCP(`mcp__google-workspace__gas_push`)로 직접 배포 가능:
 | 항목 | 값 |
 |---|---|
 | GitHub 계정 (가계부 레포) | `dragonfly37` |
-| GitHub 계정 (메인) | `JYdragon37` |
+| GitHub 계정 (메인) | `JYdragon37` (가계부 레포 협업자) |
+| Claude GitHub App | dragonfly37·JYdragon37 양쪽에 설치 → Claude 세션에서 직접 push 가능 |
 | Google 계정 (GAS/Sheets) | 개인 계정 (dragonfly37 연동) |
