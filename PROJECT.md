@@ -92,15 +92,22 @@ index.html
 
 | 시트명 | 용도 |
 |---|---|
+| **대시보드** | 핵심만: KPI 4개, 월별 생활비 vs 예산 차트·표, 카테고리 요약(스파크라인), 큰 지출 TOP 5. L2에서 기준 월 선택(비우면 자동) |
+| **추이** | 카테고리 × 월 금액표, 1월부터 누적표, 결제자·부담자별 표 + 누적 스택 막대·누적 꺾은선 차트. C4에서 범위(전체/공동 부담만) |
+| **브릿지** | 시작 월·비교 월을 골라 카테고리별 증감표 + 워터폴 차트, 아래에 12개월 추이표(선택한 두 달 노란색) |
+| **정산·점검** | 송금 대기 요약·목록(오래된 순) + 데이터 점검 12항목 (0이면 정상) |
 | **Data** | 거래 원장 (메인 데이터) |
-| **대시보드** | 실시간 수식 집계 (생활비·정산 KPI, 점검 R26:R39) |
-| **Analysis** | 자동 생성 분석 결과 (GAS가 작성) |
-| **01~04 탭** | 목표vs실제·증감브릿지·Risers/Droppers·카테고리비중 (GAS가 값만 다시 씀) |
-| **점검·정리 내역** | 데이터 정리·규칙 변경 기록 |
-| **무결성체크** | checkDataIntegrity() 결과 (GAS가 매번 새로 씀) |
+| **카드내역_검토** | 카드 명세서 검토용. 반영 체크 후 S1 버튼 → 체크된 행 Data로, 나머지 삭제 (탭·헤더 유지) |
+| **설정** | 기준 월 계산, 월 생활비 예산, 카테고리별 생활비 포함 여부(Y/N)·월 예산. 모든 분석 탭이 여기를 참조 |
 | **Entity** | 드롭다운 기준값 목록 |
-| **reference** | 데이터 정의·입력 가이드 |
-| **web-link** | 웹앱 URL 메모 |
+| **변경 기록** | 데이터 정리·규칙 변경 기록 (옛 '점검·정리 내역') |
+| 숨김: **무결성체크** | checkDataIntegrity() 결과 (행 번호 포함) |
+| 숨김: **Data_백업_…** 2개 | 2026-12-03 개편 전 Data 백업 |
+
+- 분석 탭은 전부 **수식**이라 데이터가 바뀌면 바로 갱신됨 (예전 Analysis·01~04 탭과 GAS 재작성 방식은 2026-12-07에 삭제).
+- 수식은 이름 범위를 씀: Data 열 `D_ID, D_MONTH, D_DATE, D_USER, D_CLASS, D_CAT, D_SUB, D_ITEM, D_AMT, D_ST, D_CLOSED, D_MEMO`, 설정 `CFG_MONTH, CFG_PREV, CFG_PREV3, CFG_YEAR, CFG_MONTHS, CFG_BUDGET, CFG_CATS, CFG_LIVING, CFG_CATBUDGET, LIVING_CATS` 등.
+- 차트 원본: 추이 숨김 열 S:AH(TRANSPOSE 보조표), 브릿지 숨김 열 P:R(워터폴 데이터).
+- 기준 월 자동 = 입력이 10건 이상인 가장 최근 월 (설정 B8에서 바꿈).
 
 ### Data 시트 컬럼 구조 (2026-12-03 열 순서 변경)
 
@@ -134,7 +141,7 @@ index.html
 - 부담자 기본값은 공동. 개인카드 + `8. 개인 사용`이면 카드 주인.
 - 기존 값과 정산 방향이 같으면 완료 여부(송금 완료 등)를 유지하고, 방향이 바뀔 때만 미완료 값으로 바꿈.
 - 송금 대기 건은 마감으로 두지 않음.
-- 결제자(누가 냈나) = 개인카드면 카드 주인, 그 외는 공용. 대시보드 M44 표, Analysis ④-3, 웹앱 분석 탭에 표시.
+- 결제자(누가 냈나) = 개인카드면 카드 주인, 그 외는 공용. 추이 탭 결제자·부담자 표, 웹앱 분석 탭에 표시.
 - 순수 지출·생활비는 **부담자가 공동인 지출**만 셈 (순수 지출은 `10. 저축/투자`도 뺌).
 
 ### Entity 시트 드롭다운 값
@@ -169,8 +176,8 @@ Entity 열: A=Class(결제수단), B=Category, C=SubCategory, D=Settlement, E=Cl
 Apps Script 프로젝트
 ├── appsscript.json       ← 설정 (timezone: Asia/Seoul, webapp: ANYONE_ANONYMOUS)
 ├── Code.gs               ← 메인 API (doGet, doPost, handleWebAction, onEdit)
-├── analysis.gs           ← Analysis 시트 자동 업데이트 (updateAnalysis), onOpen 메뉴
-├── analysis_ext.gs       ← 01~04 탭 값 갱신 (updateAnalysis에서 호출)
+├── analysis.gs           ← onOpen 메뉴, updateAnalysis(=무결성 검사만). 옛 Analysis 작성 코드는 남아 있으나 호출 안 함
+├── analysis_ext.gs       ← (미사용) 옛 01~04 탭 갱신 코드
 ├── date fix.gs           ← 날짜 KST 교정 유틸 (fixExistingDates)
 └── apply_validation.gs   ← 드롭다운 유효성 복사 (applyValidationToLastRow)
 ```
@@ -183,7 +190,7 @@ Apps Script 프로젝트
 | `handleWebAction(payload)` | CORS 우회용 GET 기반 액션 처리 (create/update/delete/updateAnalysis) |
 | `doPost(e)` | POST 요청 처리 (현재 CORS 문제로 미사용, GET 방식 사용 중) |
 | `installEditTrigger()` | 설치형 편집 트리거(onEditInstalled) 생성. 한 번만 실행 (2026-12-03 실행함) |
-| `onEditInstalled(e)` | 시트 편집 시 트리거(소유자 권한): Analysis 체크박스, Data ID 자동생성, Date/Month 정규화, D·M열 입력 시 빈 부담자(공동)·정산 자동 채움 |
+| `onEditInstalled(e)` | 시트 편집 시 트리거(소유자 권한): 카드내역_검토 S1 버튼, Data ID 자동생성, Date/Month 정규화, D·M열 입력 시 빈 부담자(공동)·정산 자동 채움 |
 | `computeSettlement_(method, user, current)` | 결제수단 × 부담자 → 정산. 웹앱이 정산을 비워 보내면 이 값으로 저장 |
 | `checkDataIntegrity()` | ID/Date/Month + 결제수단·부담자 빈칸/목록 외 값, 정산 불일치, 미정산인데 마감 → '무결성체크' 시트 |
 | `setupAllValidations()` | ID/Date/Month 검증 + D·E·F·I·J·M열 드롭다운 재설정 |
@@ -192,32 +199,14 @@ Apps Script 프로젝트
 | `addMonthColumn()` | [1회성] Month 컬럼 삽입 + 기존 데이터 채우기 |
 | `fixDateColumns()` | [1회성] Date/Month 컬럼 표시형식 통일 |
 | `fillMissingIds()` | [1회성] ID 없는 행에 ID 채우기 |
+| `applyCardReview()` | 카드내역_검토의 체크된 행을 Data에 추가하고 검토 탭 내용 비움 (필수값 빠지면 전체 중단) |
 
 ### analysis.gs 주요 함수
 
 | 함수 | 용도 |
 |---|---|
-| `updateAnalysis()` | Data 시트를 읽어 Analysis 시트 전체 재작성 |
-| `onOpen()` | 스프레드시트 열릴 때 커스텀 메뉴 추가 |
-| `setupHourlyTrigger()` | 매시간 자동 업데이트 트리거 설정 |
-
-**Analysis 섹션 구성:**
-1. ① 월별 총 지출 (전체 / 순수 = 공동 부담, 저축/투자 제외)
-2. ② 예산 vs 실제 Gap (1~7번 카테고리 중 공동 부담)
-3. ③ 카테고리별 월별 지출
-4. ④ 결제수단별, ④-2 부담자별, ④-3 결제자별 월별 지출
-5. ⑤ 구매처별 월별 지출
-6. ⑥ 정산 상태별 요약
-7. ⑦ 월별 TOP 10 지출 항목 (전체 / 목표 포함 = 공동 부담 생활비 / 나머지). 결제수단·부담자 열 포함
-8. ⑧ 카테고리 비율 (전체 기간)
-
-**COL 인덱스 (analysis.gs 내부):**
-```javascript
-const COL = {
-  id: COLI.ID, month: COLI.MONTH, date: COLI.DATE, user: COLI.USER, cls: COLI.CLASS, cat: COLI.CAT, sub: COLI.SUB,
-  item: COLI.ITEM, amount: COLI.AMOUNT, settlement: COLI.SETTLEMENT, closed: COLI.CLOSED
-};
-```
+| `updateAnalysis()` | 웹앱 버튼용. 지금은 `checkDataIntegrity()`만 실행 |
+| `onOpen()` | 📊 가계부 메뉴: 입력 웹앱 열기, 카드내역 검토 → Data 반영, 데이터 무결성 검사, 유효성 검사 재설정, 빈 ID 채우기, 날짜 교정 |
 
 ### GAS API 통신 방식
 
@@ -294,6 +283,16 @@ const COL = {
 
 ---
 
+## 진행 이력 (2026-12-07) — 시트 정리·대시보드 개편
+
+- 카드 명세서 검토 탭(카드내역_검토) + S1 반영 버튼(applyCardReview) 추가
+- 옛 Analysis·01~04·Sheet8·reference·convert_needed·web-link 탭 삭제, 대시보드를 새로 만들고 추이·브릿지·정산·점검·설정 탭 추가
+- 브릿지: 전월 고정 대신 두 달을 골라 비교 + 월별 추이표. 추이: 카테고리별 월 금액·누적 금액 + 차트
+- 글꼴 Noto Sans KR, 남색 헤더, 입력 칸은 연노랑. Data 탭 M열 이후·Entity G열 이후 빈 열 삭제
+- 웹앱 분석 탭 버튼 이름 '스프레드시트 데이터 점검'으로 변경, 웹앱 배포 버전 9 (URL 동일)
+
+---
+
 ## 개발 방법
 
 ### GitHub 코드 수정 후 배포
@@ -323,11 +322,10 @@ GAS 편집기에서 수정하거나, Claude Code MCP(`mcp__google-workspace__gas
 2. 상단 드롭다운에서 함수명 선택
 3. ▶ 실행
 
-### 스프레드시트 분석 업데이트
+### 스프레드시트 분석
 
-방법 1: 웹 가계부 → 분석 탭 → [스프레드시트 분석 업데이트] 버튼  
-방법 2: 스프레드시트 → Analysis 시트 → A1 체크박스 클릭  
-방법 3: 스프레드시트 메뉴 → 📊 가계부 → 분석 업데이트
+분석 탭(대시보드·추이·브릿지·정산·점검)은 수식이라 따로 업데이트할 필요 없음.  
+행 번호까지 보는 데이터 점검: 웹 가계부 분석 탭 [스프레드시트 데이터 점검] 버튼, 또는 시트 메뉴 📊 가계부 → 데이터 무결성 검사 (결과는 숨긴 무결성체크 탭).
 
 ---
 
