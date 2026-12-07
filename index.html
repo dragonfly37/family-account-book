@@ -728,18 +728,21 @@ const isUnpaid   = st => !!st && (/^공용→\S+ 송금 대기/.test(st) || /공
 const isUnreturn = st => !!st && !isUnpaid(st) && /송금 대기|미반환/.test(st);                                            // 개인이 공용(또는 상대)에게 보낼 돈
 const isOpenSettlement = st => isUnpaid(st) || isUnreturn(st);
 
-// 정산 색: 초딩 = 분홍, 밴드 = 파랑, 초딩↔밴드 = 보라 / 대기 = 진한 배경·굵게, 완료 = 옅은 배경
+// 정산 색 (시트 Data J열과 같은 색): 공용→초딩 분홍 · 초딩→공용 주황 · 공용→밴드 파랑 · 밴드→공용 초록 · 초딩↔밴드 보라
+// 대기 = 진한 배경·굵게, 완료 = 옅은 배경
 const ST_COLORS = {
-  both:  { wait: ['#E5DBFF', '#5F3DC4'], done: ['#F6F3FF', '#9775FA'] },
-  choding: { wait: ['#FFDEEB', '#A61E4D'], done: ['#FFF5F9', '#E64980'] },
-  band:  { wait: ['#D0EBFF', '#1864AB'], done: ['#F1F8FF', '#4C8BD9'] },
+  '공용→초딩': { wait: ['#FFDEEB', '#A61E4D'], done: ['#FFF5F9', '#E64980'] },
+  '초딩→공용': { wait: ['#FFE8CC', '#D9480F'], done: ['#FFF8F0', '#F76707'] },
+  '공용→밴드': { wait: ['#D0EBFF', '#1864AB'], done: ['#F1F8FF', '#4C8BD9'] },
+  '밴드→공용': { wait: ['#D3F9D8', '#2B8A3E'], done: ['#F2FCF4', '#37B24D'] },
+  '초딩→밴드': { wait: ['#E5DBFF', '#5F3DC4'], done: ['#F6F3FF', '#9775FA'] },
+  '밴드→초딩': { wait: ['#E5DBFF', '#5F3DC4'], done: ['#F6F3FF', '#9775FA'] },
 };
 function settlementColor(st) {
-  if (!st) return null;
-  const who = /^(초딩→밴드|밴드→초딩)/.test(st) ? 'both' : /초딩/.test(st) ? 'choding' : /밴드/.test(st) ? 'band' : '';
-  if (!who) return null;
+  const set = ST_COLORS[kindOfSettlement(st)];
+  if (!set) return null;
   const state = /대기|미지급|미반환/.test(st) ? 'wait' : 'done';
-  const [bg, fg] = ST_COLORS[who][state];
+  const [bg, fg] = set[state];
   return { bg, fg, bold: state === 'wait' };
 }
 function getSettlementBadge(st) {
