@@ -159,7 +159,7 @@ index.html
 
 ### Entity 시트 드롭다운 값
 
-Entity 열: A=Class(결제수단), B=Category, C=SubCategory(종류), D=Settlement, E=Closed, F=User(부담자), G=부담자 설명, H=Store(자주 쓰는 구매처, 웹 자동완성·시트 드롭다운 제안용)
+Entity 열: A=Class(결제수단), B=Category, C=SubCategory(종류), D=Settlement, E=Closed, F=User(부담자), G=부담자 설명, H=Store(구매처 목록, **수식**: Data H열에 나온 구매처를 많이 쓴 순으로 자동 정리 → 새 구매처를 써도 빨간 경고 없음. 직접 고치지 말 것)
 
 **Class (결제수단):**
 - 초딩카드, 밴드카드, 공용카드, 공용계좌, 온누리, 현금
