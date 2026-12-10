@@ -429,14 +429,19 @@
       <!-- 세부 & 항목 -->
       <div class="card" style="padding:18px;">
         <div style="margin-bottom:14px;">
-          <label class="form-label">📍 어디서?</label>
+          <label class="form-label">📂 종류 <span style="font-weight:500; color:#8B95A1;">(온라인 쇼핑·배달·식당/카페…)</span></label>
           <select id="subCategory" required class="form-input">
             <option value="">불러오는 중...</option>
           </select>
         </div>
+        <div style="margin-bottom:14px;">
+          <label class="form-label">🏪 구매처 <span style="font-weight:500; color:#8B95A1;">(쿠팡·메가커피·이마트… 모르면 비워도 돼요)</span></label>
+          <input type="text" id="store" list="storeList" placeholder="예: 쿠팡, 메가커피" class="form-input" autocomplete="off">
+          <datalist id="storeList"></datalist>
+        </div>
         <div>
           <label class="form-label">🛒 무엇을?</label>
-          <input type="text" id="item" placeholder="예: 감자, 닭다리살" class="form-input">
+          <input type="text" id="item" placeholder="예: 분유, 기저귀 (가게만 알면 비워도 돼요)" class="form-input">
         </div>
       </div>
 
@@ -489,7 +494,10 @@
         <option value="">🏷️ 카테고리</option>
       </select>
       <select id="filterSubCategory" onchange="applyFilters()" class="chip">
-        <option value="">📍 구매처</option>
+        <option value="">📂 종류</option>
+      </select>
+      <select id="filterStore" onchange="applyFilters()" class="chip">
+        <option value="">🏪 구매처</option>
       </select>
       <select id="filterSettlement" onchange="applyFilters()" class="chip">
         <option value="">💳 정산</option>
@@ -601,8 +609,12 @@
     <!-- ── 섹션: 구매처 ── -->
     <div id="asec-sub" class="asec" style="display:none;">
       <div class="card" style="padding:18px 20px;">
-        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">구매처별 지출</p>
+        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">구매처별 지출 (공동 부담)</p>
         <div id="sub-analysis-bars"></div>
+      </div>
+      <div class="card" style="padding:18px 20px; margin-top:12px;">
+        <p style="font-size:12px; font-weight:700; color:#8B95A1; margin-bottom:10px;">종류별 지출 (온라인 쇼핑·배달·식당/카페…)</p>
+        <div id="type-analysis-bars"></div>
       </div>
     </div>
 
@@ -826,10 +838,11 @@ async function loadData(silent = false) {
       populateFilterSelect('filterClass',       entities.Class,      '💳 결제수단');
       populateFilterSelect('filterUser', (entities.User && entities.User.length) ? entities.User : USER_FALLBACK, '🙋 부담자');
       populateFilterSelect('filterCategory',    entities.Category,   '🏷️ 카테고리');
-      populateFilterSelect('filterSubCategory', subList, '📍 구매처');
+      populateFilterSelect('filterSubCategory', subList, '📂 종류');
       populateFilterSelect('filterSettlement',  stList,  '🔁 정산');
       setFormDefaults(); // 기본값 세팅
     }
+    refreshStoreLists(entities);
     applyFilters();
   } catch (e) {
     document.getElementById('loading').innerHTML =
@@ -962,7 +975,7 @@ function setChipFilter(type) {
   applyFilters();
 }
 function resetFilters() {
-  ['filterDate','filterClass','filterUser','filterCategory','filterSubCategory','filterSettlement','filterClosed']
+  ['filterDate','filterClass','filterUser','filterCategory','filterSubCategory','filterStore','filterSettlement','filterClosed']
     .forEach(id => document.getElementById(id).value = '');
   activeChipFilter = 'all';
   document.getElementById('chip-all').classList.add('active');
@@ -978,6 +991,7 @@ function applyFilters() {
   const fUser = document.getElementById('filterUser').value;
   const fCat  = document.getElementById('filterCategory').value;
   const fSub  = document.getElementById('filterSubCategory').value;
+  const fStore = (document.getElementById('filterStore') || {}).value || '';
   const fSt   = document.getElementById('filterSettlement').value;
 
   renderDashboard(allData, month);
@@ -990,6 +1004,7 @@ function applyFilters() {
   if (fUser) filtered = filtered.filter(r => (r.User || '공동') === fUser);
   if (fCat) filtered = filtered.filter(r => r.Category === fCat);
   if (fSub) filtered = filtered.filter(r => r.SubCategory === fSub);
+  if (fStore) filtered = filtered.filter(r => (r.Store || '') === fStore);
   if (fSt)  filtered = filtered.filter(r => r.Settlement === fSt);
   if (activeChipFilter === 'pending')
     filtered = filtered.filter(r => isOpenSettlement(r.Settlement));
@@ -1069,10 +1084,11 @@ function renderList(data) {
         <div class="cat-icon" style="background:${cat.bg};">${cat.icon}</div>
         <div style="flex:1; min-width:0;">
           <p style="font-size:14px; font-weight:700; color:#191F28; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:3px;">
-            ${row.Item || row.SubCategory || '내용 없음'}
+            ${row.Item || row.Store || row.SubCategory || '내용 없음'}
           </p>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             <span style="font-size:11px; font-weight:600; color:${cat.color};">${row.Category||''}</span>
+            ${row.Store && row.Item ? `<span style="font-size:11px;color:#C8CDD2;">·</span><span style="font-size:11px;color:#4E5968;font-weight:600;">${row.Store}</span>` : ''}
             ${row.SubCategory ? `<span style="font-size:11px;color:#C8CDD2;">·</span><span style="font-size:11px;color:#8B95A1;">${row.SubCategory}</span>` : ''}
           </div>
           <div style="margin-top:4px;">${getSettlementBadge(row.Settlement)}${!isSharedPayer(row.User) ? `<span style="display:inline-block;margin-left:4px;font-size:10px;font-weight:700;padding:2px 6px;border-radius:6px;background:#FFF4E5;color:#B45309;">🙋 ${row.User} 부담</span>` : ''}</div>
@@ -1226,6 +1242,7 @@ function startEdit(id) {
   document.getElementById('class').value      = row.Class;
   document.getElementById('category').value   = row.Category;
   document.getElementById('subCategory').value= row.SubCategory;
+  document.getElementById('store').value      = row.Store || '';
   document.getElementById('item').value       = row.Item;
   document.getElementById('settlement').value = row.Settlement;
   document.getElementById('user').value       = row.User || '공동';
@@ -1261,6 +1278,7 @@ document.getElementById('recordForm').addEventListener('submit', async e => {
     Class:       document.getElementById('class').value,
     Category:    document.getElementById('category').value,
     SubCategory: document.getElementById('subCategory').value,
+    Store:       document.getElementById('store').value.trim(),
     Item:        document.getElementById('item').value,
     Settlement:  document.getElementById('settlement').value,
     User:        document.getElementById('user').value,
@@ -1282,7 +1300,7 @@ document.getElementById('recordForm').addEventListener('submit', async e => {
       allData[idx] = { ...allData[idx],
         Date: payload.Date, Month: month,
         Class: payload.Class, Category: payload.Category,
-        SubCategory: payload.SubCategory, Item: payload.Item,
+        SubCategory: payload.SubCategory, Store: payload.Store, Item: payload.Item,
         Amount: Number(payload.Amount), Settlement: payload.Settlement,
         Closed: payload.Closed, User: payload.User,
       };
@@ -1291,7 +1309,7 @@ document.getElementById('recordForm').addEventListener('submit', async e => {
     allData.push({
       ID: tempId, Date: payload.Date, Month: month,
       Class: payload.Class, Category: payload.Category,
-      SubCategory: payload.SubCategory, Item: payload.Item,
+      SubCategory: payload.SubCategory, Store: payload.Store, Item: payload.Item,
       Amount: Number(payload.Amount), Settlement: payload.Settlement,
       Closed: payload.Closed, User: payload.User,
     });
@@ -1796,30 +1814,30 @@ function drawClassSection(base) {
   renderBarList('user-analysis-bars',  base.filter(r => !isSharedPayer(r.User)), r => r.User);
 }
 
-// ── SubCategory (구매처) section ─────────────────────────
-function drawSubSection(data) {
-  const subMap = {};
+// ── 구매처(Store) · 종류(SubCategory) section ─────────────
+function renderAmountBars(elId, data, keyFn, limit, color) {
+  const map = {}, cnt = {};
   data.forEach(r => {
-    const sub = r.SubCategory || '미분류';
-    subMap[sub] = (subMap[sub] || 0) + (Number(r.Amount) || 0);
+    const k = keyFn(r);
+    map[k] = (map[k] || 0) + (Number(r.Amount) || 0);
+    cnt[k] = (cnt[k] || 0) + 1;
   });
-
-  const all    = Object.entries(subMap).sort((a, b) => b[1] - a[1]);
-  const sorted = all.slice(0, 15);
+  const all    = Object.entries(map).sort((a, b) => b[1] - a[1]);
+  const sorted = all.slice(0, limit);
   const total  = all.reduce((s, [, v]) => s + v, 0);
   const max    = sorted.length ? sorted[0][1] : 1;
-
-  document.getElementById('sub-analysis-bars').innerHTML = sorted.length
-    ? sorted.map(([sub, amt]) => {
-        const pct   = total > 0 ? ((amt / total) * 100).toFixed(1) : 0;
-        const barW  = max   > 0 ? ((amt / max)   * 100).toFixed(0) : 0;
-        const count = data.filter(r => (r.SubCategory || '미분류') === sub).length;
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.innerHTML = sorted.length
+    ? sorted.map(([k, amt]) => {
+        const pct  = total > 0 ? ((amt / total) * 100).toFixed(1) : 0;
+        const barW = max   > 0 ? ((amt / max)   * 100).toFixed(0) : 0;
         return `
           <div style="padding:10px 0; border-bottom:1px solid #F5F6F8;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size:13px; font-weight:700; color:#191F28;">${sub}</span>
-                <span style="font-size:11px; color:#B0B8C1;">${count}건</span>
+                <span style="font-size:13px; font-weight:700; color:#191F28;">${k}</span>
+                <span style="font-size:11px; color:#B0B8C1;">${cnt[k]}건</span>
               </div>
               <div>
                 <span style="font-size:14px; font-weight:800; color:#191F28;
@@ -1829,11 +1847,32 @@ function drawSubSection(data) {
               </div>
             </div>
             <div class="prog-bar">
-              <div class="prog-fill" style="width:${barW}%; background:#0064FF; opacity:0.7;"></div>
+              <div class="prog-fill" style="width:${barW}%; background:${color}; opacity:0.7;"></div>
             </div>
           </div>`;
       }).join('')
     : '<p style="text-align:center;color:#B0B8C1;padding:20px;">데이터 없음</p>';
+}
+function drawSubSection(data) {
+  renderAmountBars('sub-analysis-bars',  data, r => r.Store || '구매처 없음', 15, '#0064FF');
+  renderAmountBars('type-analysis-bars', data, r => r.SubCategory || '미분류', 15, '#7C5CFC');
+}
+
+// 구매처 자동완성·필터 목록: 실제 데이터에서 많이 쓴 순 + Entity H열(Store)
+function refreshStoreLists(entities) {
+  const cnt = {};
+  allData.forEach(r => { const s = String(r.Store || '').trim(); if (s) cnt[s] = (cnt[s] || 0) + 1; });
+  ((entities && entities.Store) || []).forEach(s => { if (s && !(s in cnt)) cnt[s] = 0; });
+  const list = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b, 'ko'));
+  const esc = v => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const dl = document.getElementById('storeList');
+  if (dl) dl.innerHTML = list.map(s => `<option value="${esc(s)}">`).join('');
+  const sel = document.getElementById('filterStore');
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">🏪 구매처</option>' + list.filter(s => cnt[s] > 0).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    sel.value = cur;
+  }
 }
 
 // ── TOP 10 view switcher ─────────────────────────────────
@@ -1883,10 +1922,10 @@ function drawTop10Section(data, currentMonth) {
             <div style="flex:1; min-width:0;">
               <p style="font-size:13px; font-weight:700; color:#191F28; margin-bottom:3px;
                         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${r.Item || r.SubCategory || '내용 없음'}
+                ${r.Item || r.Store || r.SubCategory || '내용 없음'}
               </p>
               <p style="font-size:11px; color:#8B95A1;">
-                ${r.Category || ''} · ${dateStr}${r.SubCategory ? ' · ' + r.SubCategory : ''}
+                ${r.Category || ''} · ${dateStr}${r.Store && r.Item ? ' · ' + r.Store : ''}${r.SubCategory ? ' · ' + r.SubCategory : ''}
               </p>
             </div>
             <span style="font-size:14px; font-weight:800; color:#191F28;
